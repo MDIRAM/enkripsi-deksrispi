@@ -140,6 +140,7 @@ class RSAApp(tk.Tk):
         s.configure("TFrame", background=BG)
         s.configure("TLabel", background=BG)
         s.configure("Head.TLabel", font=("Segoe UI", 11, "bold"))
+        s.configure("Time.TLabel", font=("Segoe UI", 10, "bold"), foreground=ACCENT)
         s.configure("TNotebook", background=BG, borderwidth=0)
         s.configure("TNotebook.Tab", padding=(18, 8), background="#e5e9f0")
         s.map("TNotebook.Tab", background=[("selected", ACCENT)],
@@ -147,6 +148,10 @@ class RSAApp(tk.Tk):
         s.configure("Accent.TButton", background=ACCENT, foreground="white", padding=(14, 6))
         s.map("Accent.TButton", background=[("active", "#1d4ed8")])
         s.configure("TButton", padding=(12, 6))
+
+        self.waktu_enc = tk.StringVar(value="Waktu enkripsi: -")
+        self.waktu_dec = tk.StringVar(value="Waktu dekripsi: -")
+        self.waktu_file = tk.StringVar(value="Total waktu: -")
 
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=12, pady=(12, 0))
@@ -308,18 +313,30 @@ class RSAApp(tk.Tk):
         bar.pack(fill="x", pady=10)
         ttk.Button(bar, text="Enkripsi", style="Accent.TButton", command=self.do_encrypt).pack(side="left")
         ttk.Button(bar, text="Salin Hasil", command=lambda: self.copy_to_clipboard(self.enc_out)).pack(side="left", padx=8)
-        ttk.Button(bar, text="Bersihkan", command=lambda: (self.set_text(self.enc_in, ""), self.set_text(self.enc_out, ""))).pack(side="left")
+        ttk.Button(bar, text="Bersihkan", command=self.clear_enc).pack(side="left")
+        ttk.Label(bar, textvariable=self.waktu_enc, style="Time.TLabel").pack(side="right")
 
         ttk.Label(t, text="Hasil enkripsi (Base64)", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
         f, self.enc_out = self.make_text(t, 9)
         f.pack(fill="both", expand=True)
 
+    def clear_enc(self):
+        self.set_text(self.enc_in, "")
+        self.set_text(self.enc_out, "")
+        self.waktu_enc.set("Waktu enkripsi: -")
+
     def do_encrypt(self):
+        self.waktu_enc.set("Waktu enkripsi: -")
         try:
             text = self.enc_in.get("1.0", "end-1c")
             if not text:
                 raise ValueError("Teks yang akan dienkripsi masih kosong.")
-            self.set_text(self.enc_out, encrypt_text(text, self.get_public_key()))
+            key = self.get_public_key()
+            t0 = time.perf_counter()
+            hasil = encrypt_text(text, key)
+            ms = (time.perf_counter() - t0) * 1000
+            self.set_text(self.enc_out, hasil)
+            self.waktu_enc.set(f"Waktu enkripsi: {ms:.2f} ms")
             self.status.set("Enkripsi berhasil.")
         except Exception as ex:
             messagebox.showerror("Error", str(ex))
@@ -335,18 +352,30 @@ class RSAApp(tk.Tk):
         bar.pack(fill="x", pady=10)
         ttk.Button(bar, text="Dekripsi", style="Accent.TButton", command=self.do_decrypt).pack(side="left")
         ttk.Button(bar, text="Salin Hasil", command=lambda: self.copy_to_clipboard(self.dec_out)).pack(side="left", padx=8)
-        ttk.Button(bar, text="Bersihkan", command=lambda: (self.set_text(self.dec_in, ""), self.set_text(self.dec_out, ""))).pack(side="left")
+        ttk.Button(bar, text="Bersihkan", command=self.clear_dec).pack(side="left")
+        ttk.Label(bar, textvariable=self.waktu_dec, style="Time.TLabel").pack(side="right")
 
         ttk.Label(t, text="Hasil dekripsi (plaintext)", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
         f, self.dec_out = self.make_text(t, 9)
         f.pack(fill="both", expand=True)
 
+    def clear_dec(self):
+        self.set_text(self.dec_in, "")
+        self.set_text(self.dec_out, "")
+        self.waktu_dec.set("Waktu dekripsi: -")
+
     def do_decrypt(self):
+        self.waktu_dec.set("Waktu dekripsi: -")
         try:
             cipher = self.dec_in.get("1.0", "end-1c")
             if not cipher.strip():
                 raise ValueError("Ciphertext masih kosong.")
-            self.set_text(self.dec_out, decrypt_text(cipher, self.get_private_key()))
+            key = self.get_private_key()
+            t0 = time.perf_counter()
+            hasil = decrypt_text(cipher, key)
+            ms = (time.perf_counter() - t0) * 1000
+            self.set_text(self.dec_out, hasil)
+            self.waktu_dec.set(f"Waktu dekripsi: {ms:.2f} ms")
             self.status.set("Dekripsi berhasil.")
         except Exception as ex:
             messagebox.showerror("Error", f"Dekripsi gagal: {ex}")
@@ -387,6 +416,7 @@ class RSAApp(tk.Tk):
         self.btn_fenc.pack(side="left")
         self.btn_fdec = ttk.Button(act, text="Dekripsi Semua", command=lambda: self.run_batch("dec"))
         self.btn_fdec.pack(side="left", padx=8)
+        ttk.Label(act, textvariable=self.waktu_file, style="Time.TLabel").pack(side="right")
 
         self.fprogress = ttk.Progressbar(t, mode="determinate")
         self.fprogress.pack(fill="x", pady=(0, 8))
@@ -448,11 +478,13 @@ class RSAApp(tk.Tk):
         self.file_log.delete("1.0", "end")
         label = "Enkripsi" if mode == "enc" else "Dekripsi"
         self.status.set(f"{label} {len(files)} file... mohon tunggu.")
+        self.waktu_file.set(f"Waktu {label.lower()}: menghitung...")
 
         def worker():
             ok = 0
+            mulai = time.perf_counter()
             for i, src in enumerate(files, 1):
-                t0 = time.time()
+                t0 = time.perf_counter()
                 name = os.path.basename(src)
                 try:
                     folder = outdir or os.path.dirname(src)
@@ -464,18 +496,21 @@ class RSAApp(tk.Tk):
                         dst = unique_path(os.path.join(folder, base), "_dekripsi")
                         decrypt_file(src, dst, key)
                     ok += 1
-                    msg = f"[OK]    {name} -> {os.path.basename(dst)}  ({time.time() - t0:.2f} dtk)"
+                    msg = f"[OK]    {name} -> {os.path.basename(dst)}  ({time.perf_counter() - t0:.3f} dtk)"
                 except Exception as ex:
                     msg = f"[GAGAL] {name}: {ex}"
                 self.after(0, lambda m=msg, n=i: (self.log(m), self.fprogress.configure(value=n)))
-            self.after(0, lambda: self.batch_done(label, ok, len(files)))
+            total_waktu = time.perf_counter() - mulai
+            self.after(0, lambda: self.batch_done(label, ok, len(files), total_waktu))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def batch_done(self, label, ok, total):
+    def batch_done(self, label, ok, total, detik):
         self.btn_fenc.state(["!disabled"])
         self.btn_fdec.state(["!disabled"])
-        self.log(f"\nSelesai: {ok} dari {total} file berhasil.")
+        teks = f"Waktu {label.lower()}: {detik:.3f} dtk"
+        self.waktu_file.set(teks)
+        self.log(f"\nSelesai: {ok} dari {total} file berhasil.\n{teks}")
         self.status.set(f"{label} selesai: {ok}/{total} file berhasil.")
 
 
