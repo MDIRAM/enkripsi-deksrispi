@@ -1,17 +1,14 @@
 """
-Program Enkripsi & Dekripsi RSA dengan GUI (Tkinter + library `cryptography`)
------------------------------------------------------------------------------
-- Pembuatan kunci RSA, enkripsi, dan dekripsi memakai library `cryptography`.
-- Padding: OAEP dengan SHA-256 (standar yang aman untuk enkripsi RSA).
-- Kunci berformat PEM, bisa disimpan dan dimuat dari file.
-- Teks panjang dipecah menjadi blok; hasil enkripsi ditampilkan dalam Base64.
-
+RSA Enkripsi & Dekripsi - GUI Tkinter versi simpel
+---------------------------------------------------
 Instalasi : pip install cryptography
 Jalankan  : python rsa_gui.py
 """
 
 import base64
+import os
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
@@ -26,7 +23,7 @@ def make_oaep():
 
 
 # ----------------------------------------------------------------------
-# Logika RSA (library cryptography)
+# Logika RSA
 # ----------------------------------------------------------------------
 def generate_keys(bits):
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=bits)
@@ -51,8 +48,8 @@ def load_private(pem):
 
 
 def encrypt_text(text, public_key):
-    k = public_key.key_size // 8                 # ukuran blok ciphertext (byte)
-    max_chunk = k - 2 * HASH.digest_size - 2     # batas data per blok untuk OAEP
+    k = public_key.key_size // 8
+    max_chunk = k - 2 * HASH.digest_size - 2
     data = text.encode("utf-8")
     out = b""
     for i in range(0, len(data), max_chunk):
@@ -65,7 +62,7 @@ def decrypt_text(b64, private_key):
         raw = base64.b64decode(b64.strip(), validate=True)
     except Exception:
         raise ValueError("Ciphertext bukan Base64 yang valid. "
-                         "Tempel hasil dari tab Enkripsi (tombol Salin Hasil).")
+                         "Tempel hasil dari tab Enkripsi.")
     k = private_key.key_size // 8
     if not raw or len(raw) % k != 0:
         raise ValueError("Ciphertext tidak cocok dengan ukuran kunci ini.")
@@ -78,44 +75,106 @@ def decrypt_text(b64, private_key):
     return out.decode("utf-8")
 
 
+def unique_path(path, tag="_1"):
+    if not os.path.exists(path):
+        return path
+    root, ext = os.path.splitext(path)
+    cand = f"{root}{tag}{ext}"
+    i = 2
+    while os.path.exists(cand):
+        cand = f"{root}{tag}{i}{ext}"
+        i += 1
+    return cand
+
+
+def encrypt_file(src, dst, public_key):
+    k = public_key.key_size // 8
+    max_chunk = k - 2 * HASH.digest_size - 2
+    with open(src, "rb") as fi, open(dst, "wb") as fo:
+        while True:
+            chunk = fi.read(max_chunk)
+            if not chunk:
+                break
+            fo.write(public_key.encrypt(chunk, make_oaep()))
+
+
+def decrypt_file(src, dst, private_key):
+    k = private_key.key_size // 8
+    if os.path.getsize(src) % k != 0:
+        raise ValueError("Ukuran file tidak cocok dengan kunci ini.")
+    try:
+        with open(src, "rb") as fi, open(dst, "wb") as fo:
+            while True:
+                block = fi.read(k)
+                if not block:
+                    break
+                fo.write(private_key.decrypt(block, make_oaep()))
+    except ValueError:
+        if os.path.exists(dst):
+            os.remove(dst)
+        raise ValueError("Dekripsi gagal (kunci privat salah atau file bukan hasil enkripsi).")
+
+
 # ----------------------------------------------------------------------
 # GUI
 # ----------------------------------------------------------------------
+BG = "#f5f7fa"
+ACCENT = "#2563eb"
+TEXT_BG = "#ffffff"
+
+
 class RSAApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("RSA Enkripsi & Dekripsi")
-        self.geometry("780x680")
-        self.minsize(660, 560)
+        self.geometry("760x640")
+        self.minsize(640, 540)
+        self.configure(bg=BG)
 
-        style = ttk.Style(self)
+        s = ttk.Style(self)
         try:
-            style.theme_use("clam")
+            s.theme_use("clam")
         except tk.TclError:
             pass
+        s.configure(".", background=BG, font=("Segoe UI", 10))
+        s.configure("TFrame", background=BG)
+        s.configure("TLabel", background=BG)
+        s.configure("Head.TLabel", font=("Segoe UI", 11, "bold"))
+        s.configure("TNotebook", background=BG, borderwidth=0)
+        s.configure("TNotebook.Tab", padding=(18, 8), background="#e5e9f0")
+        s.map("TNotebook.Tab", background=[("selected", ACCENT)],
+              foreground=[("selected", "white")])
+        s.configure("Accent.TButton", background=ACCENT, foreground="white", padding=(14, 6))
+        s.map("Accent.TButton", background=[("active", "#1d4ed8")])
+        s.configure("TButton", padding=(12, 6))
 
         nb = ttk.Notebook(self)
-        nb.pack(fill="both", expand=True, padx=10, pady=10)
+        nb.pack(fill="both", expand=True, padx=12, pady=(12, 0))
 
-        self.tab_key = ttk.Frame(nb, padding=10)
-        self.tab_enc = ttk.Frame(nb, padding=10)
-        self.tab_dec = ttk.Frame(nb, padding=10)
-        nb.add(self.tab_key, text="1. Kunci")
-        nb.add(self.tab_enc, text="2. Enkripsi")
-        nb.add(self.tab_dec, text="3. Dekripsi")
+        self.tab_key = ttk.Frame(nb, padding=14)
+        self.tab_enc = ttk.Frame(nb, padding=14)
+        self.tab_dec = ttk.Frame(nb, padding=14)
+        self.tab_file = ttk.Frame(nb, padding=14)
+        nb.add(self.tab_key, text="Kunci")
+        nb.add(self.tab_enc, text="Enkripsi")
+        nb.add(self.tab_dec, text="Dekripsi")
+        nb.add(self.tab_file, text="File")
 
         self.build_key_tab()
         self.build_enc_tab()
         self.build_dec_tab()
+        self.build_file_tab()
 
         self.status = tk.StringVar(value="Siap. Buat atau muat kunci terlebih dahulu.")
-        ttk.Label(self, textvariable=self.status, relief="sunken", anchor="w").pack(
-            fill="x", side="bottom")
+        ttk.Label(self, textvariable=self.status, anchor="w", padding=(12, 6),
+                  foreground="#555").pack(fill="x", side="bottom")
 
     # ---------- util ----------
     def make_text(self, parent, height):
         frame = ttk.Frame(parent)
-        txt = tk.Text(frame, height=height, wrap="char", font=("Consolas", 10))
+        txt = tk.Text(frame, height=height, wrap="char", font=("Consolas", 10),
+                      bg=TEXT_BG, relief="solid", bd=1, highlightthickness=0,
+                      padx=6, pady=4)
         sb = ttk.Scrollbar(frame, command=txt.yview)
         txt.configure(yscrollcommand=sb.set)
         txt.pack(side="left", fill="both", expand=True)
@@ -136,7 +195,7 @@ class RSAApp(tk.Tk):
         if pub:
             return load_public(pub)
         priv = self.txt_priv.get("1.0", "end").strip()
-        if priv:                                  # turunkan kunci publik dari privat
+        if priv:
             return load_private(priv).public_key()
         raise ValueError("Kunci publik masih kosong. Buat atau muat kunci di tab Kunci.")
 
@@ -151,29 +210,30 @@ class RSAApp(tk.Tk):
         t = self.tab_key
         top = ttk.Frame(t)
         top.pack(fill="x")
-        ttk.Label(top, text="Ukuran kunci (bit):").pack(side="left")
+        ttk.Label(top, text="Ukuran kunci:").pack(side="left")
         self.bits = tk.StringVar(value="2048")
-        ttk.Combobox(top, textvariable=self.bits, width=8, state="readonly",
-                     values=["1024", "2048", "3072", "4096"]).pack(side="left", padx=6)
-        self.btn_gen = ttk.Button(top, text="Buat Kunci", command=self.on_generate)
-        self.btn_gen.pack(side="left", padx=6)
-        ttk.Button(top, text="Muat Kunci...", command=self.load_key).pack(side="left")
+        ttk.Combobox(top, textvariable=self.bits, width=7, state="readonly",
+                     values=["1024", "2048", "3072", "4096"]).pack(side="left", padx=8)
+        self.btn_gen = ttk.Button(top, text="Buat Kunci", style="Accent.TButton",
+                                  command=self.on_generate)
+        self.btn_gen.pack(side="left")
+        ttk.Button(top, text="Muat Kunci...", command=self.load_key).pack(side="left", padx=8)
 
         self.progress = ttk.Progressbar(t, mode="indeterminate")
-        self.progress.pack(fill="x", pady=(8, 0))
+        self.progress.pack(fill="x", pady=(10, 0))
 
         row = ttk.Frame(t)
-        row.pack(fill="x", pady=(10, 0))
-        ttk.Label(row, text="Kunci Publik (PEM) – untuk enkripsi:").pack(side="left")
-        ttk.Button(row, text="Simpan...", command=lambda: self.save_key(self.txt_pub, "public_key.pem")).pack(side="right")
-        f, self.txt_pub = self.make_text(t, 8)
+        row.pack(fill="x", pady=(12, 4))
+        ttk.Label(row, text="Kunci Publik (untuk enkripsi)", style="Head.TLabel").pack(side="left")
+        ttk.Button(row, text="Simpan", command=lambda: self.save_key(self.txt_pub, "public_key.pem")).pack(side="right")
+        f, self.txt_pub = self.make_text(t, 7)
         f.pack(fill="both", expand=True)
 
         row = ttk.Frame(t)
-        row.pack(fill="x", pady=(10, 0))
-        ttk.Label(row, text="Kunci Privat (PEM) – untuk dekripsi, RAHASIAKAN:").pack(side="left")
-        ttk.Button(row, text="Simpan...", command=lambda: self.save_key(self.txt_priv, "private_key.pem")).pack(side="right")
-        f, self.txt_priv = self.make_text(t, 12)
+        row.pack(fill="x", pady=(12, 4))
+        ttk.Label(row, text="Kunci Privat (untuk dekripsi, rahasiakan!)", style="Head.TLabel").pack(side="left")
+        ttk.Button(row, text="Simpan", command=lambda: self.save_key(self.txt_priv, "private_key.pem")).pack(side="right")
+        f, self.txt_priv = self.make_text(t, 11)
         f.pack(fill="both", expand=True)
 
     def on_generate(self):
@@ -187,7 +247,7 @@ class RSAApp(tk.Tk):
                 keys = generate_keys(bits)
                 self.after(0, lambda: self.on_generated(keys, bits))
             except Exception as ex:
-                self.after(0, lambda: self.on_gen_error(ex))
+                self.after(0, lambda e=ex: self.on_gen_error(e))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -225,11 +285,11 @@ class RSAApp(tk.Tk):
             with open(path) as f:
                 pem = f.read().strip()
             if "PRIVATE KEY" in pem:
-                load_private(pem)                      # validasi
+                load_private(pem)
                 self.set_text(self.txt_priv, pem)
                 self.status.set("Kunci privat dimuat.")
             elif "PUBLIC KEY" in pem:
-                load_public(pem)                       # validasi
+                load_public(pem)
                 self.set_text(self.txt_pub, pem)
                 self.status.set("Kunci publik dimuat.")
             else:
@@ -240,17 +300,17 @@ class RSAApp(tk.Tk):
     # ---------- tab enkripsi ----------
     def build_enc_tab(self):
         t = self.tab_enc
-        ttk.Label(t, text="Teks asli (plaintext):").pack(anchor="w")
+        ttk.Label(t, text="Teks asli", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
         f, self.enc_in = self.make_text(t, 9)
         f.pack(fill="both", expand=True)
 
         bar = ttk.Frame(t)
-        bar.pack(fill="x", pady=8)
-        ttk.Button(bar, text="Enkripsi", command=self.do_encrypt).pack(side="left")
-        ttk.Button(bar, text="Salin Hasil", command=lambda: self.copy_to_clipboard(self.enc_out)).pack(side="left", padx=6)
+        bar.pack(fill="x", pady=10)
+        ttk.Button(bar, text="Enkripsi", style="Accent.TButton", command=self.do_encrypt).pack(side="left")
+        ttk.Button(bar, text="Salin Hasil", command=lambda: self.copy_to_clipboard(self.enc_out)).pack(side="left", padx=8)
         ttk.Button(bar, text="Bersihkan", command=lambda: (self.set_text(self.enc_in, ""), self.set_text(self.enc_out, ""))).pack(side="left")
 
-        ttk.Label(t, text="Hasil enkripsi (Base64):").pack(anchor="w")
+        ttk.Label(t, text="Hasil enkripsi (Base64)", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
         f, self.enc_out = self.make_text(t, 9)
         f.pack(fill="both", expand=True)
 
@@ -267,17 +327,17 @@ class RSAApp(tk.Tk):
     # ---------- tab dekripsi ----------
     def build_dec_tab(self):
         t = self.tab_dec
-        ttk.Label(t, text="Ciphertext (Base64):").pack(anchor="w")
+        ttk.Label(t, text="Ciphertext (Base64)", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
         f, self.dec_in = self.make_text(t, 9)
         f.pack(fill="both", expand=True)
 
         bar = ttk.Frame(t)
-        bar.pack(fill="x", pady=8)
-        ttk.Button(bar, text="Dekripsi", command=self.do_decrypt).pack(side="left")
-        ttk.Button(bar, text="Salin Hasil", command=lambda: self.copy_to_clipboard(self.dec_out)).pack(side="left", padx=6)
+        bar.pack(fill="x", pady=10)
+        ttk.Button(bar, text="Dekripsi", style="Accent.TButton", command=self.do_decrypt).pack(side="left")
+        ttk.Button(bar, text="Salin Hasil", command=lambda: self.copy_to_clipboard(self.dec_out)).pack(side="left", padx=8)
         ttk.Button(bar, text="Bersihkan", command=lambda: (self.set_text(self.dec_in, ""), self.set_text(self.dec_out, ""))).pack(side="left")
 
-        ttk.Label(t, text="Hasil dekripsi (plaintext):").pack(anchor="w")
+        ttk.Label(t, text="Hasil dekripsi (plaintext)", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
         f, self.dec_out = self.make_text(t, 9)
         f.pack(fill="both", expand=True)
 
@@ -290,6 +350,133 @@ class RSAApp(tk.Tk):
             self.status.set("Dekripsi berhasil.")
         except Exception as ex:
             messagebox.showerror("Error", f"Dekripsi gagal: {ex}")
+
+    # ---------- tab file ----------
+    def build_file_tab(self):
+        t = self.tab_file
+        ttk.Label(t, text="Daftar file", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
+
+        box = ttk.Frame(t)
+        box.pack(fill="x")
+        self.file_list = tk.Listbox(box, height=6, selectmode="extended", bg=TEXT_BG,
+                                    relief="solid", bd=1, highlightthickness=0,
+                                    selectbackground=ACCENT, activestyle="none")
+        sb = ttk.Scrollbar(box, command=self.file_list.yview)
+        self.file_list.configure(yscrollcommand=sb.set)
+        self.file_list.pack(side="left", fill="x", expand=True)
+        sb.pack(side="right", fill="y")
+
+        bar = ttk.Frame(t)
+        bar.pack(fill="x", pady=8)
+        ttk.Button(bar, text="Tambah File...", command=self.add_files).pack(side="left")
+        ttk.Button(bar, text="Tambah Folder...", command=self.add_folder).pack(side="left", padx=(8, 0))
+        ttk.Button(bar, text="Hapus Terpilih", command=self.remove_selected).pack(side="left", padx=8)
+        ttk.Button(bar, text="Kosongkan", command=lambda: self.file_list.delete(0, "end")).pack(side="left")
+
+        out = ttk.Frame(t)
+        out.pack(fill="x", pady=(0, 8))
+        ttk.Label(out, text="Folder hasil (kosong = folder asal):").pack(side="left")
+        self.out_dir = tk.StringVar()
+        ttk.Entry(out, textvariable=self.out_dir).pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Button(out, text="Pilih...", command=self.pick_outdir).pack(side="left")
+
+        act = ttk.Frame(t)
+        act.pack(fill="x", pady=(0, 8))
+        self.btn_fenc = ttk.Button(act, text="Enkripsi Semua", style="Accent.TButton",
+                                   command=lambda: self.run_batch("enc"))
+        self.btn_fenc.pack(side="left")
+        self.btn_fdec = ttk.Button(act, text="Dekripsi Semua", command=lambda: self.run_batch("dec"))
+        self.btn_fdec.pack(side="left", padx=8)
+
+        self.fprogress = ttk.Progressbar(t, mode="determinate")
+        self.fprogress.pack(fill="x", pady=(0, 8))
+
+        ttk.Label(t, text="Log", style="Head.TLabel").pack(anchor="w", pady=(0, 4))
+        f, self.file_log = self.make_text(t, 8)
+        f.pack(fill="both", expand=True)
+
+    def add_files(self):
+        paths = filedialog.askopenfilenames(title="Pilih file")
+        existing = set(self.file_list.get(0, "end"))
+        for p in paths:
+            if p not in existing:
+                self.file_list.insert("end", p)
+
+    def add_folder(self):
+        d = filedialog.askdirectory(title="Pilih folder (semua file di dalamnya ditambahkan)")
+        if not d:
+            return
+        existing = set(self.file_list.get(0, "end"))
+        n = 0
+        for name in sorted(os.listdir(d)):
+            p = os.path.join(d, name)
+            if os.path.isfile(p) and p not in existing:
+                self.file_list.insert("end", p)
+                n += 1
+        self.status.set(f"{n} file ditambahkan dari folder.")
+
+    def remove_selected(self):
+        for i in reversed(self.file_list.curselection()):
+            self.file_list.delete(i)
+
+    def pick_outdir(self):
+        d = filedialog.askdirectory(title="Pilih folder hasil")
+        if d:
+            self.out_dir.set(d)
+
+    def log(self, msg):
+        self.file_log.insert("end", msg + "\n")
+        self.file_log.see("end")
+
+    def run_batch(self, mode):
+        files = list(self.file_list.get(0, "end"))
+        if not files:
+            messagebox.showwarning("Peringatan", "Belum ada file. Klik Tambah File.")
+            return
+        try:
+            key = self.get_public_key() if mode == "enc" else self.get_private_key()
+            outdir = self.out_dir.get().strip()
+            if outdir:
+                os.makedirs(outdir, exist_ok=True)
+        except Exception as ex:
+            messagebox.showerror("Error", str(ex))
+            return
+
+        self.btn_fenc.state(["disabled"])
+        self.btn_fdec.state(["disabled"])
+        self.fprogress.configure(maximum=len(files), value=0)
+        self.file_log.delete("1.0", "end")
+        label = "Enkripsi" if mode == "enc" else "Dekripsi"
+        self.status.set(f"{label} {len(files)} file... mohon tunggu.")
+
+        def worker():
+            ok = 0
+            for i, src in enumerate(files, 1):
+                t0 = time.time()
+                name = os.path.basename(src)
+                try:
+                    folder = outdir or os.path.dirname(src)
+                    if mode == "enc":
+                        dst = unique_path(os.path.join(folder, name + ".enc"))
+                        encrypt_file(src, dst, key)
+                    else:
+                        base = name[:-4] if name.lower().endswith(".enc") else name + ".dec"
+                        dst = unique_path(os.path.join(folder, base), "_dekripsi")
+                        decrypt_file(src, dst, key)
+                    ok += 1
+                    msg = f"[OK]    {name} -> {os.path.basename(dst)}  ({time.time() - t0:.2f} dtk)"
+                except Exception as ex:
+                    msg = f"[GAGAL] {name}: {ex}"
+                self.after(0, lambda m=msg, n=i: (self.log(m), self.fprogress.configure(value=n)))
+            self.after(0, lambda: self.batch_done(label, ok, len(files)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def batch_done(self, label, ok, total):
+        self.btn_fenc.state(["!disabled"])
+        self.btn_fdec.state(["!disabled"])
+        self.log(f"\nSelesai: {ok} dari {total} file berhasil.")
+        self.status.set(f"{label} selesai: {ok}/{total} file berhasil.")
 
 
 if __name__ == "__main__":

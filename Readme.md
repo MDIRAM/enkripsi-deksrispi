@@ -1,13 +1,15 @@
 # Program Enkripsi & Dekripsi RSA (GUI)
 
-Aplikasi desktop sederhana untuk enkripsi dan dekripsi teks dengan algoritma RSA, dibuat dengan Python dan Tkinter.
+Aplikasi desktop untuk enkripsi dan dekripsi teks dengan algoritma RSA, dibuat dengan Python, Tkinter, dan library `cryptography`.
 
 ## Kebutuhan
 - Python 3.8 atau lebih baru
-- Tkinter (sudah bawaan Python di Windows/macOS)
-- Linux: `sudo apt install python3-tk`
+- Tkinter (bawaan Python di Windows/macOS; Linux: `sudo apt install python3-tk`)
+- Library `cryptography`
 
-Tidak perlu `pip install` apa pun.
+```
+pip install cryptography
+```
 
 ## Cara Menjalankan
 ```
@@ -15,26 +17,21 @@ python rsa_gui.py
 ```
 
 ## Cara Menggunakan
-1. **Tab Kunci**: pilih ukuran kunci, klik **Buat Kunci**. Kunci bisa disimpan/dimuat dalam file JSON.
-2. **Tab Enkripsi**: ketik teks, klik **Enkripsi**, lalu **Salin Hasil**.
-3. **Tab Dekripsi**: tempel ciphertext (Base64), klik **Dekripsi**.
+1. **Tab Kunci**: pilih ukuran kunci (default 2048 bit), klik **Buat Kunci**. Kunci publik dan privat tampil dalam format PEM. Keduanya bisa disimpan/dimuat sebagai file `.pem`.
+2. **Tab Enkripsi**: ketik teks, klik **Enkripsi**, lalu **Salin Hasil**. Enkripsi memakai kunci publik.
+3. **Tab Dekripsi**: tempel ciphertext (Base64), klik **Dekripsi**. Dekripsi memakai kunci privat.
 
-> Jangan membuat kunci baru di antara langkah enkripsi dan dekripsi, karena ciphertext lama tidak bisa dibuka dengan kunci yang berbeda.
+4. **Tab File**: untuk mengenkripsi/mendekripsi file (teks, gambar, PDF, dll.), bisa banyak file sekaligus.
+   - Klik **Tambah File...** (boleh pilih banyak file), lalu **Enkripsi Semua**. Hasilnya `namafile.ext.enc`.
+   - Untuk membuka kembali, tambahkan file `.enc` lalu klik **Dekripsi Semua**. Hasilnya file asli; jika file asli masih ada di folder yang sama, hasilnya diberi akhiran `_dekripsi` agar tidak tertimpa.
+   - Folder hasil bisa dipilih; jika kosong, hasil disimpan di folder file asal.
+   - Log menampilkan status tiap file (OK/GAGAL) beserta waktunya.
 
-## Cara Kerja RSA
-**Pembuatan kunci**
-1. Pilih dua bilangan prima besar acak `p` dan `q` (uji Miller-Rabin)
-2. `n = p × q`
-3. `φ(n) = (p-1)(q-1)`
-4. Pilih `e = 65537` dengan `gcd(e, φ) = 1`
-5. Hitung `d = e⁻¹ mod φ(n)`
+> Jangan membuat kunci baru di antara enkripsi dan dekripsi, karena ciphertext lama tidak bisa dibuka dengan kunci yang berbeda.
 
-Kunci publik = `(e, n)`, kunci privat = `(d, n)`.
-
-**Enkripsi:** `c = mᵉ mod n`
-**Dekripsi:** `m = cᵈ mod n`
-
-Teks diubah ke byte (UTF-8), dipecah per blok agar nilainya lebih kecil dari `n`, dienkripsi per blok, lalu hasilnya dikodekan ke Base64.
-
-## Catatan
-Program ini untuk pembelajaran. Implementasi RSA tanpa padding standar (OAEP) tidak aman untuk data sungguhan. Untuk produksi gunakan library `cryptography`.
+## Cara Kerja
+- **Kunci**: `rsa.generate_private_key(public_exponent=65537, key_size=...)` menghasilkan pasangan kunci. Kunci publik = (e, n), kunci privat = (d, n).
+- **Enkripsi**: `public_key.encrypt(data, OAEP)`, matematikanya `c = mᵉ mod n`.
+- **Dekripsi**: `private_key.decrypt(data, OAEP)`, matematikanya `m = cᵈ mod n`.
+- **Padding OAEP (SHA-256)**: menambahkan unsur acak sehingga teks yang sama menghasilkan ciphertext berbeda setiap kali dienkripsi, dan mencegah serangan pada RSA mentah.
+- Teks panjang dipecah per blok (batas data per blok = ukuran kunci − 66 byte), tiap blok dienkripsi, lalu hasilnya digabung dan dikodekan ke Base64.
